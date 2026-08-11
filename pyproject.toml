@@ -1,0 +1,37 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "langchain-lexmex"
+version = "0.1.0"
+description = "Tool de LangChain para consultar LEX-MEX (leyes federales mexicanas con IA)."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.9"
+authors = [
+    { name = "Volps", email = "contacto@lex-mex.xyz" }
+]
+keywords = ["langchain", "lexmex", "mexico", "legal", "law", "rag"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Natural Language :: Spanish",
+]
+dependencies = [
+    "langchain-core>=0.3.0",
+    "requests>=2.31.0",
+]
+
+[project.optional-dependencies]
+async = ["httpx>=0.27.0"]
+test = ["pytest>=8.0.0", "pytest-mock>=3.14.0"]
+
+[project.urls]
+Homepage = "https://lex-mex.xyz"
+Repository = "https://github.com/Volpsmx/langchain-lexmex"
+"Bug Tracker" = "https://github.com/Volpsmx/langchain-lexmex/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["langchain_lexmex"]
