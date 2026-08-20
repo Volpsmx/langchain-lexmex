@@ -24,8 +24,16 @@ def test_explicit_key_overrides_env(monkeypatch):
     assert tool._resolved_key() == "lmx_live_explicit"
 
 
+def test_api_key_excluded_from_serialization():
+    tool = LexMexTool(api_key="lmx_live_secret")
+    dumped = tool.model_dump()
+    assert "api_key" not in dumped
+    assert "lmx_live_secret" not in repr(tool)
+
+
 def test_happy_path(monkeypatch):
     tool = LexMexTool(api_key="lmx_live_test")
+    captured = {}
 
     class FakeResponse:
         status_code = 200
@@ -40,12 +48,24 @@ def test_happy_path(monkeypatch):
                 "confianza": "alta",
             }
 
+    def fake_post(url, json, headers, timeout):
+        captured["url"] = url
+        captured["json"] = json
+        captured["headers"] = headers
+        return FakeResponse()
+
     monkeypatch.setattr(
         "langchain_lexmex.tools.requests.post",
-        lambda *a, **kw: FakeResponse(),
+        fake_post,
     )
 
     resultado = tool.invoke("¿Causales de despido justificado?")
+
+    assert captured["url"] == "https://lex-mex.xyz/api/v1/consulta"
+    assert captured["json"] == {"pregunta": "¿Causales de despido justificado?"}
+    assert captured["headers"]["X-API-Key"] == "lmx_live_test"
+    assert captured["headers"]["X-LexMex-Client"] == "langchain-lexmex/1.1.0"
+
     assert "despido justificado" in resultado
     assert "LFT, art. 47" in resultado
     assert "alta" in resultado

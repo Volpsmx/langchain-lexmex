@@ -1,31 +1,36 @@
 """
-langchain_lexmex/tools.py — LEX-MEX v1.0
+langchain_lexmex/tools.py — LEX-MEX v1.1
 ═══════════════════════════════════════════════════════════════════════
 Tool de LangChain para consultar LEX-MEX (asesor jurídico de leyes
 federales mexicanas) desde cualquier agente construido con LangChain.
 
-Pensado para vivir como PR en langchain-community
-(libs/community/langchain_community/tools/lexmex/) siguiendo la misma
-convención que otras integraciones de terceros del repo: una clase
-StructuredTool-compatible con args_schema de Pydantic, sync + async,
-y sin dependencias fuera de lo que langchain-community ya trae
-(requests para el modo sync, httpx opcional para el async).
-
 Requiere una API key real de LEX-MEX (plan VIP o pay-as-you-go),
 obtenida por un humano en https://lex-mex.xyz tras registrarse
-(Google OAuth) — ver .well-known/ai-plugin.json para el detalle
-completo del flujo. Esta tool NO emite ni gestiona la key, solo la usa.
+(Google OAuth). Esta tool NO emite ni gestiona la key, solo la usa.
 
 Uso:
     from langchain_lexmex import LexMexTool
 
     tool = LexMexTool(api_key="lmx_live_...")
-    tool.run("¿Qué dice el artículo 47 de la Ley Federal del Trabajo sobre despido justificado?")
+    tool.invoke("¿Qué dice el artículo 47 de la Ley Federal del Trabajo sobre despido justificado?")
 
     # o vía variable de entorno LEXMEX_API_KEY
     import os
     os.environ["LEXMEX_API_KEY"] = "lmx_live_..."
     tool = LexMexTool()
+
+─── Changelog v1.1 ────────────────────────────────────────────────────
+- Seguridad: api_key ahora se excluye de la serialización del modelo
+  (Field(exclude=True, repr=False)) para que nunca quede persistida en
+  logs, checkpoints de LangGraph, ni tracing de LangSmith.
+- Seguridad: se eliminó el campo configurable `api_base`; el host
+  autenticado ahora es siempre la constante fija LEXMEX_API_BASE, para
+  que ningún caller pueda redirigir la API key a un host arbitrario.
+  (Mismo hallazgo que reportó CodeRabbit en la integración de CrewAI,
+  aplicado aquí también por consistencia — nunca se reportó en este
+  paquete, corregido de forma preventiva.)
+- Se agregó el header X-LexMex-Client para que el backend de LexMex
+  pueda distinguir tráfico proveniente de esta tool.
 """
 
 from __future__ import annotations
@@ -50,6 +55,7 @@ except ImportError as e:  # pragma: no cover
 
 
 LEXMEX_API_BASE = "https://lex-mex.xyz"
+LEXMEX_CLIENT_ID = "langchain-lexmex/1.1.0"
 
 
 class LexMexInput(BaseModel):
@@ -84,8 +90,10 @@ class LexMexTool(BaseTool):
     )
     args_schema: Type[BaseModel] = LexMexInput
 
-    api_key: Optional[str] = None
-    api_base: str = LEXMEX_API_BASE
+    # Se excluye de la serialización (model_dump/repr) para que la key
+    # nunca quede persistida en logs, tracing de LangSmith, o
+    # checkpoints de LangGraph.
+    api_key: Optional[str] = Field(default=None, exclude=True, repr=False)
     timeout: int = 30
 
     def _resolved_key(self) -> str:
@@ -98,15 +106,21 @@ class LexMexTool(BaseTool):
             )
         return key
 
+    def _headers(self) -> dict:
+        return {
+            "X-API-Key": self._resolved_key(),
+            "X-LexMex-Client": LEXMEX_CLIENT_ID,
+        }
+
     def _run(
         self,
         pregunta: str,
         run_manager: Optional[CallbackManagerForToolRun] = None,
     ) -> str:
         resp = requests.post(
-            f"{self.api_base}/api/v1/consulta",
+            f"{LEXMEX_API_BASE}/api/v1/consulta",
             json={"pregunta": pregunta},
-            headers={"X-API-Key": self._resolved_key()},
+            headers=self._headers(),
             timeout=self.timeout,
         )
         return self._formatear(resp)
@@ -120,9 +134,9 @@ class LexMexTool(BaseTool):
 
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             resp = await client.post(
-                f"{self.api_base}/api/v1/consulta",
+                f"{LEXMEX_API_BASE}/api/v1/consulta",
                 json={"pregunta": pregunta},
-                headers={"X-API-Key": self._resolved_key()},
+                headers=self._headers(),
             )
         return self._formatear(resp)
 
